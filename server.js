@@ -11,10 +11,12 @@ app.use(express.json({ limit: '10mb' }));
 const authRoutes = require('./routes/auth');
 const invRoutes = require('./routes/investments');
 const adminRoutes = require('./routes/admin');
+const engRoutes = require('./routes/eng');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/investments', invRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/eng', engRoutes);   // 英语听说训练系统同步（独立密钥分区）
 
 // Health check
 app.get('/api/health', (req, res) => {
