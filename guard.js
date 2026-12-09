@@ -33,40 +33,49 @@ function requireAdmin(req, res, next) {
   next();
 }
 
-/* ---------- 登录失败限流（内存，单实例足够）---------- */
+/* ---------- 限流器工厂（内存，单实例足够）---------- */
 const WINDOW_MS = 10 * 60 * 1000;
-const MAX_FAILS = 8;
-const fails = new Map();
 
-function keyOf(req) {
-  const ip = req.ip || (req.connection && req.connection.remoteAddress) || '?';
-  const name = String((req.body && req.body.username) || '').trim().toLowerCase();
-  return ip + '|' + name;
+function makeLimiter(max, prefix) {
+  const fails = new Map();
+
+  const keyOf = req => {
+    const ip = req.ip || (req.connection && req.connection.remoteAddress) || '?';
+    const name = String((req.body && req.body.username) || '').trim().toLowerCase();
+    return prefix + '|' + ip + '|' + name;
+  };
+  const prune = () => {
+    const now = Date.now();
+    for (const [k, v] of fails) {
+      if (now - v.first > WINDOW_MS) fails.delete(k);
+    }
+  };
+
+  return {
+    blocked(req) {
+      prune();
+      const rec = fails.get(keyOf(req));
+      return !!(rec && rec.count >= max);
+    },
+    fail(req) {
+      prune();
+      const k = keyOf(req);
+      const rec = fails.get(k);
+      if (!rec || Date.now() - rec.first > WINDOW_MS) fails.set(k, { count: 1, first: Date.now() });
+      else rec.count++;
+    },
+    ok(req) {
+      fails.delete(keyOf(req));
+    }
+  };
 }
 
-function prune() {
-  const now = Date.now();
-  for (const [k, v] of fails) {
-    if (now - v.first > WINDOW_MS) fails.delete(k);
-  }
-}
-
-function loginBlocked(req) {
-  prune();
-  const rec = fails.get(keyOf(req));
-  return !!(rec && rec.count >= MAX_FAILS);
-}
-
-function loginFail(req) {
-  prune();
-  const k = keyOf(req);
-  const rec = fails.get(k);
-  if (!rec || Date.now() - rec.first > WINDOW_MS) fails.set(k, { count: 1, first: Date.now() });
-  else rec.count++;
-}
-
-function loginOk(req) {
-  fails.delete(keyOf(req));
-}
-
-module.exports = { getAuthUser, requireAuth, requireAdmin, loginBlocked, loginFail, loginOk };
+module.exports = {
+  getAuthUser,
+  requireAuth,
+  requireAdmin,
+  makeLimiter,
+  loginLimiter: makeLimiter(8, 'login'),
+  pwLimiter: makeLimiter(5, 'cp'),
+  WINDOW_MS
+};
