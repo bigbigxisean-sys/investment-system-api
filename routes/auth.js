@@ -2,24 +2,30 @@ const { Router } = require('express');
 const { db } = require('../db');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { loginBlocked, loginFail, loginOk } = require('../guard');
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'investment-system-jwt-secret';
 
 router.post('/login', async (req, res) => {
   try {
+    if (loginBlocked(req)) {
+      return res.status(429).json({ ok: false, error: '尝试次数过多，请 10 分钟后再试' });
+    }
     const username = (req.body.username || '').trim().toLowerCase();
     const password = req.body.password || '';
     if (!username || !password) return res.json({ ok: false, error: '请输入用户名和密码' });
 
     const { rows } = await db.query('SELECT * FROM users WHERE username = $1', [username]);
     if (rows.length === 0 || !bcrypt.compareSync(password, rows[0].password_hash)) {
+      loginFail(req);
       return res.json({ ok: false, error: '用户名或密码错误' });
     }
     if (rows[0].blocked) {
       return res.json({ ok: false, error: '该账号已被锁定，请联系管理员' });
     }
     const user = rows[0];
+    loginOk(req);
     const token = jwt.sign(
       { username: user.username, role: user.role, name: user.name },
       JWT_SECRET,

@@ -1,8 +1,12 @@
 const express = require('express');
 const cors = require('cors');
+const { requireAdmin } = require('./guard');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+/* Render/Cloudflare 在前面，取真实客户端 IP 用于登录限流 */
+app.set('trust proxy', true);
 
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '10mb' }));
@@ -23,8 +27,8 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true, time: new Date().toISOString() });
 });
 
-// Debug: check DB status and reseed if needed
-app.post('/api/debug/reseed', async (req, res) => {
+// Debug: check DB status and reseed if needed —— 仅管理员
+app.post('/api/debug/reseed', requireAdmin, async (req, res) => {
   try {
     const { db, initDb } = require('./db');
     // Re-initialize (recreates tables + seeds)
@@ -35,8 +39,8 @@ app.post('/api/debug/reseed', async (req, res) => {
   }
 });
 
-// Debug: check DB status
-app.get('/api/debug/status', async (req, res) => {
+// Debug: check DB status —— 仅管理员
+app.get('/api/debug/status', requireAdmin, async (req, res) => {
   try {
     const { db } = require('./db');
     const mode = db.mode || 'unknown';
@@ -49,7 +53,7 @@ app.get('/api/debug/status', async (req, res) => {
       const { rows: i } = await db.query('SELECT COUNT(*) as cnt FROM investments');
       invCount = i[0].cnt;
     } catch(e) { /* table not exist */ }
-    res.json({ ok: true, mode, dbUrl: !!process.env.DATABASE_URL, userCount: Number(userCount), invCount: Number(invCount) });
+    res.json({ ok: true, mode, userCount: Number(userCount), invCount: Number(invCount) });
   } catch (e) {
     res.json({ ok: false, error: e.message });
   }
